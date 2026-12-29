@@ -1,0 +1,371 @@
+---
+title: "Chatbots Cannabis"
+output: html_document
+date: "2026-12-09"
+editor_options:
+  chunk_output_type: console
+---
+
+```{r Packages}
+library(haven)
+library(dplyr)
+library(survey)
+```
+```{r Import Data}
+# Wave 2 Data
+Cannabis_DATA <- read_sav("ChatBots_DATA_2.sav")
+```
+
+# Score Variables
+```{r Chatbot drug and alc}
+#Lifetime AI chatbots drug and alc
+freqdist::freqdist(Cannabis_DATA$Ai_support_subst)
+
+#Past 30 - AI chatbots drug and alc
+Cannabis_DATA$AI_substance_30day <- ifelse(
+Cannabis_DATA$Ai_support_subst_frequency %in% 2:6, 1,
+ifelse(Cannabis_DATA$Ai_support_subst_frequency %in% 1,
+0, NA_real_))
+
+freqdist::freqdist(Cannabis_DATA$AI_substance_30day)
+
+#AI chatbots for cannabis
+freqdist::freqdist(Cannabis_DATA$Ai_support_subst_function_m_2)
+
+```
+```{r Cannabis scoring}
+cudit_items <- paste0("CUDIT_SF_", 1:3)
+
+stopifnot(all(vapply(Cannabis_DATA[cudit_items], function(x)
+  all(is.na(x) | x %in% 0:4), logical(1))))
+
+Cannabis_DATA$CUDIT_total <- rowSums(Cannabis_DATA[cudit_items], na.rm = FALSE)
+
+Cannabis_DATA$CUDIT_total[Cannabis_DATA$Cannabis_use %in% 2] <- 0
+
+Cannabis_DATA$CUDIT_screen <- as.integer(Cannabis_DATA$CUDIT_total >= 2)
+
+Cannabis_DATA$Cannabis_current <- ifelse(
+  Cannabis_DATA$Cannabis_use == 1, 1,
+  ifelse(Cannabis_DATA$Cannabis_use == 2, 0, NA_real_)
+)
+
+```
+```{r Depression scoring}
+Cannabis_DATA$PHQ9_total <- rowSums(
+  Cannabis_DATA[paste0("Depression_", 1:9)], na.rm = FALSE)
+```
+```{r Anxiety scoring}
+Cannabis_DATA$GAD7_total <- rowSums(
+  Cannabis_DATA[paste0("Anxiety_", 1:7)], na.rm = FALSE)
+```
+```{r Alcohol scoring}
+Cannabis_DATA$AUDIT_C_total <- rowSums(
+  Cannabis_DATA[paste0("AUDIT_C_", 1:3)], na.rm = FALSE)
+Cannabis_DATA$AUDIT_C_total[Cannabis_DATA$AUDIT_C_1 %in% 0] <- 0
+```
+```{r Covariates}
+Cannabis_DATA$age <- 2026 - as.numeric(Cannabis_DATA$birthyr)
+
+Cannabis_DATA$Daily_SM_use <- as.integer(rowSums(sapply(
+Cannabis_DATA[paste0("SM_Frequency_", 1:11)], function(x) x %in% c(4, 5))) > 0)
+
+for (v in c("gender4", "race", "educ")) {
+  Cannabis_DATA[[v]] <- droplevels(as_factor(Cannabis_DATA[[v]]))
+}
+
+```
+
+# Descriptives
+```{r Table 1}
+#Full-sample chatbot indicators (1 = yes, 0 = no)
+#Confirmed upstream nonusers = 0; unanswered eligible items stay missing.
+Cannabis_DATA$AI_substance_lifetime <- ifelse(
+  Cannabis_DATA$Ai_ever_use %in% 2, 0,
+  ifelse(Cannabis_DATA$Ai_support_subst == 1, 1,
+  ifelse(Cannabis_DATA$Ai_support_subst == 2, 0, NA_real_)))
+
+Cannabis_DATA$AI_cannabis_lifetime <- ifelse(
+  Cannabis_DATA$Ai_ever_use %in% 2 | Cannabis_DATA$Ai_support_subst %in% 2, 0,
+  ifelse(Cannabis_DATA$Ai_support_subst_type_m_2 == 1, 1,
+  ifelse(Cannabis_DATA$Ai_support_subst_type_m_2 == 2, 0, NA_real_)))
+
+#Survey weighted object - Wave 2 weights
+design <- svydesign(
+  ids = ~1,
+  weights = ~weight,
+  data = Cannabis_DATA
+)
+
+#Sample size
+nrow(Cannabis_DATA)
+
+#Age and scale totals - unweighted mean and SD
+colMeans(Cannabis_DATA[c("age", "CUDIT_total", "AUDIT_C_total",
+  "PHQ9_total", "GAD7_total")], na.rm = TRUE)
+sapply(Cannabis_DATA[c("age", "CUDIT_total", "AUDIT_C_total",
+  "PHQ9_total", "GAD7_total")], sd, na.rm = TRUE)
+
+#Weighted means (output also shows SE, not SD)
+svymean(~age, design, na.rm = TRUE)
+svymean(~CUDIT_total, design, na.rm = TRUE)
+svymean(~AUDIT_C_total, design, na.rm = TRUE)
+svymean(~PHQ9_total, design, na.rm = TRUE)
+svymean(~GAD7_total, design, na.rm = TRUE)
+#Weighted SDs - each variable uses its available observations
+sqrt(coef(svyvar(~age, design, na.rm = TRUE)))
+sqrt(coef(svyvar(~CUDIT_total, design, na.rm = TRUE)))
+sqrt(coef(svyvar(~AUDIT_C_total, design, na.rm = TRUE)))
+sqrt(coef(svyvar(~PHQ9_total, design, na.rm = TRUE)))
+sqrt(coef(svyvar(~GAD7_total, design, na.rm = TRUE)))
+
+#Gender - unweighted n, proportion; weighted proportion
+table(Cannabis_DATA$gender4)
+prop.table(table(Cannabis_DATA$gender4))
+svymean(~gender4, design, na.rm = TRUE)
+
+#Race/ethnicity
+table(Cannabis_DATA$race)
+prop.table(table(Cannabis_DATA$race))
+svymean(~race, design, na.rm = TRUE)
+
+#Education
+table(Cannabis_DATA$educ)
+prop.table(table(Cannabis_DATA$educ))
+svymean(~educ, design, na.rm = TRUE)
+
+#Current cannabis use
+table(Cannabis_DATA$Cannabis_current)
+prop.table(table(Cannabis_DATA$Cannabis_current))
+svymean(~Cannabis_current, design, na.rm = TRUE)
+
+#CUDIT-SF positive screen (>=2), not a diagnosis - full sample
+table(Cannabis_DATA$CUDIT_screen)
+prop.table(table(Cannabis_DATA$CUDIT_screen))
+svymean(~CUDIT_screen, design, na.rm = TRUE)
+
+#Daily social media use
+table(Cannabis_DATA$Daily_SM_use)
+prop.table(table(Cannabis_DATA$Daily_SM_use))
+svymean(~Daily_SM_use, design, na.rm = TRUE)
+
+#Lifetime AI chatbot support for alcohol/drug concerns - full sample
+table(Cannabis_DATA$AI_substance_lifetime)
+prop.table(table(Cannabis_DATA$AI_substance_lifetime))
+svymean(~AI_substance_lifetime, design, na.rm = TRUE)
+confint(svymean(~AI_substance_lifetime, design, na.rm = TRUE))
+
+#Lifetime cannabis-specific AI chatbot support - TYPE item, not FUNCTION
+table(Cannabis_DATA$AI_cannabis_lifetime)
+prop.table(table(Cannabis_DATA$AI_cannabis_lifetime))
+svymean(~AI_cannabis_lifetime, design, na.rm = TRUE)
+confint(svymean(~AI_cannabis_lifetime, design, na.rm = TRUE))
+```
+
+# Primary Models
+```{r Lifetime models}
+#Descriptives retain all 629 participants and all four gender categories.
+#Primary models exclude 3 Other-gender participants with zero events
+#because their category produced separation (model N=626).
+model_design <- subset(design, gender4 != "Other")
+model_design$variables$gender4 <- droplevels(model_design$variables$gender4)
+
+#Model 1 - Continuous CUDIT-SF, with AUDIT-C
+model1 <- svyglm(
+  AI_substance_lifetime ~ CUDIT_total + age + gender4 + AUDIT_C_total,
+  design = model_design, family = quasibinomial()
+)
+summary(model1)
+exp(cbind(OR = coef(model1), confint(model1)))
+nobs(model1)
+
+#Model 2 - CUDIT-SF screen (>=2 vs. <2), with AUDIT-C
+model2 <- svyglm(
+  AI_substance_lifetime ~ CUDIT_screen + age + gender4 + AUDIT_C_total,
+  design = model_design, family = quasibinomial()
+)
+summary(model2)
+exp(cbind(OR = coef(model2), confint(model2)))
+nobs(model2)
+
+#Model 3 - Continuous CUDIT-SF, without AUDIT-C
+model3 <- svyglm(
+  AI_substance_lifetime ~ CUDIT_total + age + gender4,
+  design = model_design, family = quasibinomial()
+)
+summary(model3)
+exp(cbind(OR = coef(model3), confint(model3)))
+nobs(model3)
+
+#Model 4 - CUDIT-SF screen (>=2 vs. <2), without AUDIT-C
+model4 <- svyglm(
+  AI_substance_lifetime ~ CUDIT_screen + age + gender4,
+  design = model_design, family = quasibinomial()
+)
+summary(model4)
+exp(cbind(OR = coef(model4), confint(model4)))
+nobs(model4)
+```
+```{r Sensitivity Analysis}
+#Retain all 629 participants and all four gender categories.
+#The Other-category coefficients are not interpretable due to separation.
+model1_full <- svyglm(
+  AI_substance_lifetime ~ CUDIT_total + age + gender4 + AUDIT_C_total,
+  design = design, family = quasibinomial()
+)
+model2_full <- svyglm(
+  AI_substance_lifetime ~ CUDIT_screen + age + gender4 + AUDIT_C_total,
+  design = design, family = quasibinomial()
+)
+model3_full <- svyglm(
+  AI_substance_lifetime ~ CUDIT_total + age + gender4,
+  design = design, family = quasibinomial()
+)
+model4_full <- svyglm(
+  AI_substance_lifetime ~ CUDIT_screen + age + gender4,
+  design = design, family = quasibinomial()
+)
+
+#CUDIT odds ratio and 95% CI: primary versus full-sample sensitivity.
+rbind(Primary = exp(cbind(OR = coef(model1), confint(model1)))["CUDIT_total", ],
+  Full_sample = exp(cbind(OR = coef(model1_full), confint(model1_full)))["CUDIT_total", ])
+rbind(Primary = exp(cbind(OR = coef(model2), confint(model2)))["CUDIT_screen", ],
+  Full_sample = exp(cbind(OR = coef(model2_full), confint(model2_full)))["CUDIT_screen", ])
+rbind(Primary = exp(cbind(OR = coef(model3), confint(model3)))["CUDIT_total", ],
+  Full_sample = exp(cbind(OR = coef(model3_full), confint(model3_full)))["CUDIT_total", ])
+rbind(Primary = exp(cbind(OR = coef(model4), confint(model4)))["CUDIT_screen", ],
+  Full_sample = exp(cbind(OR = coef(model4_full), confint(model4_full)))["CUDIT_screen", ])
+```
+
+# Follow-up Analyses
+```{r Table 1 confidence intervals}
+#Logit intervals for the remaining weighted percentages (bounded by 0 and 100).
+table1_ci <- function(variable, levels = 1) {
+  do.call(rbind, lapply(levels, function(level) {
+    indicator <- design$variables[[variable]] == level
+    fit <- svyciprop(~indicator, update(design, indicator = indicator),
+      method = "logit", na.rm = TRUE)
+    data.frame(variable, level, percent = 100 * as.numeric(coef(fit)),
+      lower = 100 * confint(fit)[1], upper = 100 * confint(fit)[2])
+  }))
+}
+
+table1_cis <- rbind(
+  table1_ci("gender4", levels(Cannabis_DATA$gender4)),
+  table1_ci("race", levels(Cannabis_DATA$race)),
+  table1_ci("educ", levels(Cannabis_DATA$educ)),
+  table1_ci("Cannabis_current"),
+  table1_ci("CUDIT_screen"),
+  table1_ci("Daily_SM_use")
+)
+table1_cis
+```
+```{r Weighted follow-up associations}
+#Confirmed AI nonusers = 0; unanswered eligible items stay missing.
+#AUDIT-C screen uses the same thresholds as the companion chatbot analyses.
+followup_design <- update(design,
+  AI_mental_lifetime = ifelse(Ai_ever_use %in% 2, 0,
+    ifelse(Ai_support == 1, 1, ifelse(Ai_support == 2, 0, NA_real_))),
+  AUDIT_C_screen = ifelse(gender4 == "Man", as.integer(AUDIT_C_total >= 4),
+    ifelse(gender4 %in% c("Woman", "Non-binary", "Other"),
+      as.integer(AUDIT_C_total >= 3), NA_integer_))
+)
+
+with(followup_design$variables, table(AI_mental_lifetime, AI_cannabis_lifetime))
+svychisq(~AI_mental_lifetime + AI_cannabis_lifetime, followup_design)
+
+with(followup_design$variables, table(CUDIT_screen, AUDIT_C_screen))
+svychisq(~CUDIT_screen + AUDIT_C_screen, followup_design)
+
+sum(complete.cases(Cannabis_DATA[c("CUDIT_total", "AUDIT_C_total")]))
+cov2cor(as.matrix(svyvar(~CUDIT_total + AUDIT_C_total,
+  followup_design, na.rm = TRUE)))[1, 2]
+```
+```{r Models 3 and 4 follow-up}
+#Reuse the existing models; report age and gender versus Man.
+covariate_or <- function(model) {
+  terms <- grep("^age$|^gender4", names(coef(model)), value = TRUE)
+  cbind(exp(cbind(OR = coef(model), confint(model))),
+    p = coef(summary(model))[, 4])[terms, , drop = FALSE]
+}
+covariate_or(model3)
+covariate_or(model4)
+
+#Observed weighted percentages, not model-predicted probabilities.
+model4_rows <- rownames(model.frame(model4))
+model4_design <- subset(model_design,
+  rownames(model_design$variables) %in% model4_rows)
+stopifnot(nrow(model4_design$variables) == nobs(model4))
+with(model4_design$variables, table(CUDIT_screen, AI_substance_lifetime))
+100 * prop.table(svytable(~CUDIT_screen + AI_substance_lifetime,
+  model4_design), margin = 1)
+```
+```{r Wave 2-reliability}
+# Wave 2: conventional unweighted raw Cronbach's alpha for each three-item scale.
+wave2_reliability <- local({
+  # Only current cannabis users were administered the CUDIT-SF.
+  users <- Cannabis_DATA$Cannabis_current %in% 1
+  cudit <- as.matrix(Cannabis_DATA[users, cudit_items])
+
+  # Match the AUDIT-C total and Wave 1 scoring: "never" on item 1
+  # implies zero on the two follow-up items skipped by design.
+  audit <- as.matrix(Cannabis_DATA[paste0("AUDIT_C_", 1:3)])
+  never <- audit[, 1] %in% 0
+  stopifnot(all(is.na(audit[never, 2:3])))
+  audit[never, 2:3] <- 0
+  stopifnot(all(rowSums(cudit) == Cannabis_DATA$CUDIT_total[users]),
+            all(rowSums(audit) == Cannabis_DATA$AUDIT_C_total))
+
+  raw_alpha <- function(scale, items) {
+    stopifnot(ncol(items) == 3, all(items %in% 0:4))
+    alpha <- psych::alpha(items, check.keys = FALSE)$total$raw_alpha
+    # Verify independently against the item covariance matrix.
+    V <- cov(items)
+    check <- 3 / 2 * (1 - sum(diag(V)) / sum(V))
+    stopifnot(isTRUE(all.equal(as.numeric(alpha), check)))
+    data.frame(Scale = scale, N = nrow(items), Cronbach_alpha = alpha)
+  }
+  rbind(raw_alpha("CUDIT-SF", cudit), raw_alpha("AUDIT-C", audit))
+})
+
+print(wave2_reliability, row.names = FALSE)
+```
+
+```{r wave2-follow-up-statistics}
+# 1. Weighted Pearson r: design-based delta-method SE and two-sided test of r = 0.
+wave2_correlation <- local({
+  paired <- subset(followup_design, !is.na(CUDIT_total) & !is.na(AUDIT_C_total))
+  moments <- svymean(~x + y + xx + yy + xy, update(paired,
+    x = CUDIT_total, y = AUDIT_C_total, xx = CUDIT_total^2,
+    yy = AUDIT_C_total^2, xy = CUDIT_total * AUDIT_C_total))
+  estimate <- svycontrast(moments,
+    quote((xy - x*y) / sqrt((xx - x^2) * (yy - y^2))))
+  r <- as.numeric(coef(estimate))
+  se <- as.numeric(SE(estimate))
+  df <- degf(paired)
+  original <- cov2cor(as.matrix(svyvar(~CUDIT_total + AUDIT_C_total, paired)))
+  stopifnot(isTRUE(all.equal(r, as.numeric(original[1, 2]))))
+  data.frame(N = nrow(paired$variables), r = r, SE = se, t = r/se, df = df,
+             p = 2 * pt(-abs(r/se), df))
+})
+print(wave2_correlation, row.names = FALSE)
+
+# 2-3. Lifetime chatbot use among all Wave 2 participants screening positive.
+# Use survey domains and the same Wald CIs as the Table 1 chatbot estimates.
+wave2_positive_screen <- local({
+  positive <- subset(followup_design, CUDIT_screen == 1)
+  d <- positive$variables
+  # Check that this is the same positive-screen group as in Figure 1.
+  stopifnot(setequal(d$caseid, with(model4_design$variables, caseid[CUDIT_screen == 1])),
+            !anyNA(d$AI_substance_lifetime), !anyNA(d$AI_cannabis_lifetime),
+            all(d$AI_cannabis_lifetime == (d$AI_substance_lifetime == 1 &
+                d$Ai_support_subst_type_m_2 %in% 1)))
+  fit <- svymean(~AI_substance_lifetime + AI_cannabis_lifetime, positive)
+  ci <- 100 * confint(fit)
+  data.frame(Outcome = c("Alcohol or drug concerns", "Cannabis-specific concerns"),
+             Yes = colSums(d[names(coef(fit))]), N = nrow(d),
+             Weighted_pct = 100 * coef(fit), Lower_95 = ci[, 1],
+             Upper_95 = ci[, 2], row.names = NULL)
+})
+print(wave2_positive_screen, row.names = FALSE)
+```
